@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Artimate</title>
+<style>
+:root{--bg:#f3f1ec;--panel:#fff;--ink:#222;--mute:#777;--line:#d9d5cc;--acc:#e8553d;--stage:#d9d6cf;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1b1b1d;--panel:#26262a;--ink:#eee;--mute:#999;--line:#3a3a40;--acc:#ff7a5c;--stage:#111}}
+:root[data-theme="dark"]{--bg:#1b1b1d;--panel:#26262a;--ink:#eee;--mute:#999;--line:#3a3a40;--acc:#ff7a5c;--stage:#111}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px system-ui,-apple-system,Segoe UI,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:15px;margin:0 8px 0 0}
+button,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+label{display:flex;align-items:center;gap:6px;color:var(--mute)}
+input[type=range]{width:100px;accent-color:var(--acc)}
+input[type=color]{width:34px;height:30px;padding:0;border:1px solid var(--line);border-radius:8px;background:none}
+.sep{width:1px;height:24px;background:var(--line)}
+main{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--stage);padding:12px}
+#stage{position:relative;aspect-ratio:16/9;max-width:100%;max-height:100%;height:100%;background:#fff;box-shadow:0 2px 16px #0004;touch-action:none}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#draw{cursor:crosshair;touch-action:none}
+#tl{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-top:1px solid var(--line)}
+#side{align-self:stretch;width:170px;flex:none;margin-left:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;overflow:auto}
+#side .row{display:flex;gap:4px}#side .row button{flex:1;padding:4px}
+#ll{display:flex;flex-direction:column;gap:4px}
+.ly{display:flex;align-items:center;gap:6px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.ly.cur{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 15%,transparent)}
+.ly i{font-style:normal}.ly.hid i{opacity:.25}
+#frames{display:flex;gap:6px;overflow-x:auto;flex:1;padding:4px}
+.fr{flex:none;position:relative;border:2px solid var(--line);border-radius:6px;background:#fff;cursor:pointer}
+.fr.cur{border-color:var(--acc)}
+.fr canvas{display:block;width:96px;height:54px}
+.fr span{position:absolute;left:3px;bottom:2px;font-size:10px;background:#000a;color:#fff;border-radius:3px;padding:0 4px}
+#status{color:var(--mute);font-size:12px;margin-left:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>Artimate</h1>
+  <button data-tool="pen" class="on">Pen</button>
+  <button data-tool="pencil">Pencil</button>
+  <button data-tool="marker">Marker</button>
+  <button data-tool="eraser">Eraser</button>
+  <button data-tool="fill">Fill</button>
+  <input type="color" id="color" value="#1a1a1a" aria-label="Color">
+  <label>Size <input type="range" id="size" min="1" max="80" value="8"></label>
+  <label>Opacity <input type="range" id="opacity" min="5" max="100" value="100"></label>
+  <label><input type="checkbox" id="pressure" checked> Pressure</label>
+  <span class="sep"></span>
+  <button id="undo">Undo</button><button id="redo">Redo</button><button id="clear">Clear layer</button>
+  <span class="sep"></span>
+  <button id="png">Save PNG</button><button id="webm">Export video</button>
+  <button id="save">Save project</button><button id="load">Open project</button><input type="file" id="file" accept=".json" hidden>
+  <span id="status">Pointer: –</span>
+</header>
+<main><div id="stage"><canvas id="onion"></canvas><canvas id="draw"></canvas></div>
+<aside id="side"><b>Layers</b><div id="ll"></div><div class="row"><button id="la" title="Add layer">+</button><button id="lu" title="Move up">▲</button><button id="ld" title="Move down">▼</button><button id="lx" title="Delete layer">🗑</button></div></aside></main>
+<div id="tl">
+  <button id="play">▶ Play</button>
+  <label>FPS <input type="range" id="fps" min="1" max="30" value="12"><b id="fpsv">12</b></label>
+  <label><input type="checkbox" id="onionchk" checked> Onion skin</label>
+  <button id="prev">◀</button><button id="next">▶</button>
+  <button id="add">+ Frame</button><button id="dup">Duplicate</button><button id="del">Delete</button>
+  <div id="frames"></div>
+</div>
+<script>
+const W=1280,H=720;
+const $=id=>document.getElementById(id);
+const draw=$('draw'),onion=$('onion'),octx=onion.getContext('2d');
+draw.width=onion.width=W;draw.height=onion.height=H;
+let frames=[],cur=0,tool='pen',playing=false,timer=null,last=null,stroke=false;
+
+let L=[{name:'Layer 1',vis:true}],al=0,tilt=0,prevTool=null;
+const mk=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c};
+function newFrame(src){
+  const layers=L.map((_,i)=>{const c=mk();if(src)c.getContext('2d').drawImage(src.layers[i],0,0);return c});
+  const t=document.createElement('canvas');t.width=96;t.height=54;
+  const f={layers,c:mk(),t,undo:[],redo:[]};recomp(f);return f;
+}
+function recomp(f){const x=f.c.getContext('2d');x.clearRect(0,0,W,H);f.layers.forEach((c,i)=>{if(L[i].vis)x.drawImage(c,0,0)})}
+function ctxOf(f){return f.layers[al].getContext('2d',{willReadFrequently:true})}
+function comp(){const f=frames[cur];recomp(f);const dc=draw.getContext('2d');dc.clearRect(0,0,W,H);dc.drawImage(f.c,0,0)}
+function show(){
+  comp();
+  octx.clearRect(0,0,W,H);
+  if($('onionchk').checked&&!playing){
+    if(cur>0){octx.globalAlpha=.25;octx.drawImage(frames[cur-1].c,0,0)}
+    octx.globalAlpha=1;
+  }
+}
+function thumb(i){
+  const f=frames[i],x=f.t.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,96,54);x.drawImage(f.c,0,0,96,54);
+}
+function render(){
+  const box=$('frames');box.innerHTML='';
+  frames.forEach((f,i)=>{
+    thumb(i);
+    const d=document.createElement('div');d.className='fr'+(i===cur?' cur':'');
+    d.appendChild(f.t);const s=document.createElement('span');s.textContent=i+1;d.appendChild(s);
+    d.onclick=()=>go(i);box.appendChild(d);
+  });
+  show();
+}
+function go(i){if(playing)return;cur=Math.max(0,Math.min(frames.length-1,i));render();
+  const el=$('frames').children[cur];if(el)el.scrollIntoView({block:'nearest',inline:'nearest'})}
+
+function snap(){const f=frames[cur];f.undo.push(ctxOf(f).getImageData(0,0,W,H));if(f.undo.length>25)f.undo.shift();f.redo=[]}
+function commit(){
+  const f=frames[cur];recomp(f);thumb(cur);
+  const t=$('frames').children[cur];if(t)t.replaceChildren(f.t,Object.assign(document.createElement('span'),{textContent:cur+1}));
+}
+
+function pos(e){const r=draw.getBoundingClientRect();return {x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+function pr(e){
+  if(!$('pressure').checked)return 1;
+  if(e.pointerType==='pen')return Math.max(.02,e.pressure);
+  return 1;
+}
+function stamp(x,y,p){
+  const x0=ctxOf(frames[cur]);
+  const base=+$('size').value,op=+$('opacity').value/100;
+  let size=base,alpha=op,col=$('color').value;
+  x0.save();
+  if(tool==='eraser'){x0.globalCompositeOperation='destination-out';size=base*(.3+.7*p)*1.5;alpha=1}
+  else if(tool==='pen'){size=base*(.15+.85*p)}
+  else if(tool==='pencil'){size=Math.max(1,base*.5*(.4+.6*p)*(1+tilt*2.5));alpha=op*(.15+.5*p)*(.7+Math.random()*.3)}
+  else if(tool==='marker'){size=base*1.6;alpha=op*.12}
+  x0.globalAlpha=alpha;x0.fillStyle=col;
+  x0.beginPath();x0.arc(x,y,Math.max(.5,size/2),0,Math.PI*2);x0.fill();x0.restore();
+}
+function segment(a,b){
+  const d=Math.hypot(b.x-a.x,b.y-a.y),step=Math.max(.8,(+$('size').value)*.12);
+  const n=Math.max(1,Math.ceil(d/step));
+  for(let i=1;i<=n;i++){const t=i/n;stamp(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,a.p+(b.p-a.p)*t)}
+}
+draw.addEventListener('pointerdown',e=>{
+  if(playing||e.button>0&&e.pointerType==='mouse')return;
+  e.preventDefault();draw.setPointerCapture(e.pointerId);
+  tilt=Math.hypot(e.tiltX||0,e.tiltY||0)/90;
+  if(e.pointerType==='pen'&&((e.buttons&32)||e.button===5)){prevTool=tool;tool='eraser'}
+  snap();const p=pos(e);
+  if(tool==='fill'){fill(p);commit();show();return}
+  stroke=true;p.p=pr(e);last=p;stamp(p.x,p.y,p.p);comp();
+});
+draw.addEventListener('pointermove',e=>{
+  $('status').textContent=`${e.pointerType} · pressure ${e.pressure.toFixed(2)}`;
+  if(!stroke)return;e.preventDefault();tilt=Math.hypot(e.tiltX||0,e.tiltY||0)/90;
+  const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
+  for(const ev of (evs.length?evs:[e])){
+    const p=pos(ev);p.p=last.p*.5+pr(ev)*.5; // light smoothing of pressure
+    segment(last,p);last=p;
+  }
+  comp();
+});
+const end=e=>{if(prevTool){tool=prevTool;prevTool=null}if(!stroke)return;stroke=false;commit()};
+draw.addEventListener('pointerup',end);draw.addEventListener('pointercancel',end);
+draw.addEventListener('contextmenu',e=>e.preventDefault());
+
+function undo(){const f=frames[cur];if(!f.undo.length)return;f.redo.push(ctxOf(f).getImageData(0,0,W,H));ctxOf(f).putImageData(f.undo.pop(),0,0);render()}
+function redo(){const f=frames[cur];if(!f.redo.length)return;f.undo.push(ctxOf(f).getImageData(0,0,W,H));ctxOf(f).putImageData(f.redo.pop(),0,0);render()}
+$('undo').onclick=undo;$('redo').onclick=redo;
+$('clear').onclick=()=>{snap();ctxOf(frames[cur]).clearRect(0,0,W,H);render()};
+
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+function setTool(t){tool=t;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t))}
+
+$('add').onclick=()=>{frames.splice(cur+1,0,newFrame());go(cur+1)};
+$('dup').onclick=()=>{frames.splice(cur+1,0,newFrame(frames[cur]));go(cur+1)};
+$('del').onclick=()=>{if(frames.length>1){frames.splice(cur,1);go(Math.min(cur,frames.length-1))}else{$('clear').onclick()}};
+$('prev').onclick=()=>go(cur-1);$('next').onclick=()=>go(cur+1);
+$('onionchk').onchange=show;
+$('fps').oninput=()=>{$('fpsv').textContent=$('fps').value;if(playing){stopPlay();startPlay()}};
+
+function startPlay(){
+  playing=true;$('play').textContent='■ Stop';$('play').classList.add('on');
+  draw.style.visibility='hidden';let i=cur;
+  timer=setInterval(()=>{octx.clearRect(0,0,W,H);octx.globalAlpha=1;octx.drawImage(frames[i].c,0,0);
+    $('frames').querySelectorAll('.fr').forEach((d,k)=>d.classList.toggle('cur',k===i));i=(i+1)%frames.length},1000/$('fps').value);
+}
+function stopPlay(){clearInterval(timer);playing=false;$('play').textContent='▶ Play';$('play').classList.remove('on');draw.style.visibility='visible';render()}
+$('play').onclick=()=>playing?stopPlay():startPlay();
+
+function flat(f){const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(f.c,0,0);return c}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+$('png').onclick=()=>flat(frames[cur]).toBlob(b=>dl(b,`frame-${cur+1}.png`));
+$('webm').onclick=async()=>{
+  if(!window.MediaRecorder){alert('Video export is not supported in this browser.');return}
+  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  const rec=new MediaRecorder(c.captureStream(30),{mimeType:MediaRecorder.isTypeSupported('video/webm;codecs=vp9')?'video/webm;codecs=vp9':'video/webm'});
+  const chunks=[];rec.ondataavailable=e=>chunks.push(e.data);
+  const done=new Promise(r=>rec.onstop=r);rec.start();
+  $('webm').textContent='Exporting…';
+  for(const f of frames){x.drawImage(flat(f),0,0);await new Promise(r=>setTimeout(r,1000/$('fps').value))}
+  rec.stop();await done;dl(new Blob(chunks,{type:'video/webm'}),'animation.webm');$('webm').textContent='Export video';
+};
+
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'&&e.target.type!=='checkbox'&&e.target.type!=='range')return;
+  const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();e.shiftKey?redo():undo()}
+  else if(k==='b')setTool('pen');else if(k==='e')setTool('eraser');
+  else if(k==='[')$('size').value=Math.max(1,$('size').value-3);
+  else if(k===']')$('size').value=+$('size').value+3;
+  else if(k==='arrowleft')go(cur-1);else if(k==='arrowright')go(cur+1);
+  else if(k===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}
+});
+
+function resetUndo(){frames.forEach(f=>{f.undo=[];f.redo=[]})}
+function recompAll(){frames.forEach(recomp)}
+function renderLayers(){
+  const b=$('ll');b.innerHTML='';
+  for(let i=L.length-1;i>=0;i--){
+    const d=document.createElement('div');d.className='ly'+(i===al?' cur':'')+(L[i].vis?'':' hid');
+    const e=document.createElement('i');e.textContent='👁';
+    e.onclick=ev=>{ev.stopPropagation();L[i].vis=!L[i].vis;recompAll();renderLayers();render()};
+    const n=document.createElement('span');n.textContent=L[i].name;
+    d.onclick=()=>{al=i;resetUndo();renderLayers()};
+    d.append(e,n);b.appendChild(d);
+  }
+}
+$('la').onclick=()=>{L.push({name:'Layer '+(L.length+1),vis:true});frames.forEach(f=>f.layers.push(mk()));al=L.length-1;resetUndo();renderLayers();render()};
+$('lx').onclick=()=>{if(L.length<2)return;L.splice(al,1);frames.forEach(f=>f.layers.splice(al,1));al=Math.min(al,L.length-1);resetUndo();recompAll();renderLayers();render()};
+function mv(d){const j=al+d;if(j<0||j>=L.length)return;[L[al],L[j]]=[L[j],L[al]];frames.forEach(f=>{[f.layers[al],f.layers[j]]=[f.layers[j],f.layers[al]]});al=j;resetUndo();recompAll();renderLayers();render()}
+$('lu').onclick=()=>mv(1);$('ld').onclick=()=>mv(-1);
+
+function fill(p){
+  const f=frames[cur];recomp(f);
+  const x=Math.floor(p.x),y=Math.floor(p.y);if(x<0||y<0||x>=W||y>=H)return;
+  const src=f.c.getContext('2d').getImageData(0,0,W,H).data;
+  const s=(y*W+x)*4,r=src[s],g=src[s+1],b=src[s+2],a=src[s+3];
+  const near=i=>Math.abs(src[i]-r)+Math.abs(src[i+1]-g)+Math.abs(src[i+2]-b)+Math.abs(src[i+3]-a)<=80;
+  const m=new Uint8Array(W*H),st=[x+y*W];m[st[0]]=1;
+  const tr=n=>{if(!m[n]&&near(n*4)){m[n]=1;st.push(n)}};
+  while(st.length){const q=st.pop(),qx=q%W;if(qx>0)tr(q-1);if(qx<W-1)tr(q+1);if(q>=W)tr(q-W);if(q<W*H-W)tr(q+W)}
+  const lc=ctxOf(f),img=lc.getImageData(0,0,W,H),d=img.data,c=$('color').value;
+  const cr=parseInt(c.slice(1,3),16),cg=parseInt(c.slice(3,5),16),cb=parseInt(c.slice(5,7),16);
+  for(let i=0;i<W*H;i++){const cx=i%W;
+    if(m[i]||(cx>0&&m[i-1])||(cx<W-1&&m[i+1])||(i>=W&&m[i-W])||(i<W*H-W&&m[i+W])){d[i*4]=cr;d[i*4+1]=cg;d[i*4+2]=cb;d[i*4+3]=255}}
+  lc.putImageData(img,0,0);
+}
+
+$('save').onclick=()=>{
+  const data={v:1,fps:+$('fps').value,L,al,frames:frames.map(f=>f.layers.map(c=>c.toDataURL()))};
+  dl(new Blob([JSON.stringify(data)],{type:'application/json'}),'project.artimate.json');
+};
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  try{
+    const d=JSON.parse(await file.text());
+    const img=u=>new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=u});
+    if(playing)stopPlay();
+    L=d.L;al=Math.min(d.al||0,L.length-1);
+    const nf=[];
+    for(const fr of d.frames){const f=newFrame();
+      for(let i=0;i<fr.length;i++)f.layers[i].getContext('2d').drawImage(await img(fr[i]),0,0);
+      recomp(f);nf.push(f)}
+    frames=nf;cur=0;$('fps').value=d.fps||12;$('fpsv').textContent=$('fps').value;
+    renderLayers();render();$('status').textContent='Project opened';
+  }catch(err){$('status').textContent='Could not open that file'}
+};
+
+frames=[newFrame()];render();renderLayers();
+</script>
+</body>
+</html>
